@@ -21,7 +21,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r windows/requirements.txt
       - name: Build standalone executable
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name JARVIS windows/JARVIS.py
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed --name JARVIS
+          --collect-all vosk --collect-all sounddevice --collect-all pyttsx3
+          --hidden-import=pyttsx3.drivers.sapi5 windows/JARVIS.py
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
