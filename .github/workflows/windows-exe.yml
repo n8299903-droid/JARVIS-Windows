@@ -1,0 +1,31 @@
+name: Build JARVIS Windows EXE
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows-exe.yml"
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r windows/requirements.txt
+      - name: Build standalone executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name JARVIS windows/JARVIS.py
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Windows-EXE
+          path: dist/JARVIS.exe
+          if-no-files-found: error
+          retention-days: 30
