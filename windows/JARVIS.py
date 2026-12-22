@@ -122,15 +122,96 @@ class VoiceWorker(QThread):
     def stop(self):
         self.running = False
 
+    def model_is_valid(self):
+        # A folder can remain after an interrupted extraction. Check core Vosk files.
+        return (
+            MODEL_DIR.is_dir()
+            and (MODEL_DIR / "am" / "final.mdl").is_file()
+            and (MODEL_DIR / "conf" / "model.conf").is_file()
+            and (MODEL_DIR / "graph" / "words.txt").is_file()
+        )
+
     def prepare_model(self):
-        if MODEL_DIR.exists():
+        import shutil
+        import time
+
+        if self.model_is_valid():
             return
-        self.status.emit("Загрузка русской модели распознавания (один раз)…")
+
         archive = STORE / "vosk-ru.zip"
-        urllib.request.urlretrieve(MODEL_URL, archive)
-        with zipfile.ZipFile(archive, "r") as z:
-            z.extractall(STORE)
-        archive.unlink(missing_ok=True)
+        staging = STORE / "vosk-model-staging"
+        if MODEL_DIR.exists():
+            shutil.rmtree(MODEL_DIR, ignore_errors=True)
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+
+        last_error = None
+        for attempt in range(1, 4):
+            try:
+                self.status.emit(
+                    f"Загрузка русской модели распознавания: попытка {attempt}/3…"
+                )
+                archive.unlink(missing_ok=True)
+                request = urllib.request.Request(
+                    MODEL_URL,
+                    headers={"User-Agent": "JARVIS-Windows/1.0"}
+                )
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    total = int(response.headers.get("Content-Length", "0") or 0)
+                    downloaded = 0
+                    with open(archive, "wb") as out:
+                        while True:
+                            chunk = response.read(1024 * 256)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            downloaded += len(chunk)
+                            if total:
+                                percent = min(100, int(downloaded * 100 / total))
+                                self.status.emit(
+                                    f"Скачиваю русскую модель распознавания… {percent}%"
+                                )
+
+                if not zipfile.is_zipfile(archive):
+                    raise RuntimeError("Скачанный файл не является ZIP-архивом.")
+
+                self.status.emit("Проверяю и устанавливаю модель…")
+                staging.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(archive, "r") as z:
+                    root = staging.resolve()
+                    for member in z.infolist():
+                        target = (staging / member.filename).resolve()
+                        if target != root and root not in target.parents:
+                            raise RuntimeError("В архиве обнаружен недопустимый путь.")
+                    z.extractall(staging)
+
+                extracted = staging / MODEL_DIR.name
+                if not (
+                    (extracted / "am" / "final.mdl").is_file()
+                    and (extracted / "conf" / "model.conf").is_file()
+                    and (extracted / "graph" / "words.txt").is_file()
+                ):
+                    raise RuntimeError("Архив распакован не полностью: файлы модели не найдены.")
+
+                extracted.replace(MODEL_DIR)
+                archive.unlink(missing_ok=True)
+                shutil.rmtree(staging, ignore_errors=True)
+                if self.model_is_valid():
+                    return
+                raise RuntimeError("Проверка установленной модели не пройдена.")
+            except Exception as exc:
+                last_error = exc
+                archive.unlink(missing_ok=True)
+                shutil.rmtree(staging, ignore_errors=True)
+                if attempt < 3:
+                    self.status.emit("Загрузка не удалась. Повторяю…")
+                    time.sleep(2)
+
+        raise RuntimeError(
+            "Не удалось загрузить русскую модель после 3 попыток. "
+            "Проверь подключение к интернету и свободное место на диске. "
+            f"Подробности: {last_error}"
+        )
 
     def run(self):
         if sd is None or Model is None:
