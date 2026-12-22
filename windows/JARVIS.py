@@ -72,13 +72,25 @@ class Avatar(QWidget):
     def __init__(self, size=150):
         super().__init__()
         self.setFixedSize(size, size)
+        self.phase = 0
+        self.anim = QTimer(self)
+        self.anim.timeout.connect(self.animate)
+        self.anim.start(45)
+
+    def animate(self):
+        self.phase = (self.phase + 1) % 120
+        self.update()
+
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = self.rect().adjusted(5, 5, -5, -5)
-        p.setPen(QPen(QColor("#1a8dbb"), 2))
+        pulse = 0.5 + 0.5 * __import__("math").sin(self.phase / 120 * 6.28318)
+        p.setPen(QPen(QColor(35, 183, 226, int(75 + pulse * 100)), 2))
         p.setBrush(QBrush(QColor("#0b2238")))
         p.drawEllipse(r)
+        p.setPen(QPen(QColor(45, 205, 244, int(30 + pulse * 65)), 1))
+        p.drawEllipse(r.adjusted(2 + int(pulse * 3), 2 + int(pulse * 3), -2 - int(pulse * 3), -2 - int(pulse * 3)))
         p.setPen(QPen(QColor("#43d6f4"), 2))
         p.setBrush(Qt.NoBrush)
         p.drawEllipse(r.adjusted(10, 10, -10, -10))
@@ -376,9 +388,9 @@ class Main(QMainWindow):
         card = self.panel()
         form = QVBoxLayout(card)
         form.setContentsMargins(28, 25, 28, 25)
-        form.addWidget(QLabel("ГОЛОС И МИКРОФОН", objectName="brand"))
-        form.addWidget(QLabel("Распознавание: Vosk, русская офлайн-модель. При первом запуске голосового режима модель скачивается один раз, затем работает локально.", objectName="muted"))
-        form.addWidget(QLabel("Активационная фраза: «Джарвис». Микрофон включается только после нажатия кнопки на главном экране.", objectName="muted"))
+        form.addWidget(make_label("ГОЛОС И МИКРОФОН", "brand"))
+        form.addWidget(make_label("Распознавание: Vosk, русская офлайн-модель. При первом запуске голосового режима модель скачивается один раз, затем работает локально.", "muted"))
+        form.addWidget(make_label("Активационная фраза: «Джарвис». Микрофон включается только после нажатия кнопки на главном экране.", "muted"))
         self.settings_voice = QLabel("Статус: выключено")
         self.settings_voice.setStyleSheet("font-weight:700;color:#f2c879")
         form.addWidget(self.settings_voice)
@@ -386,14 +398,14 @@ class Main(QMainWindow):
         mic.clicked.connect(self.toggle_voice)
         form.addWidget(mic)
         form.addSpacing(15)
-        form.addWidget(QLabel("ОЗВУЧИВАНИЕ ОТВЕТОВ", objectName="brand"))
-        form.addWidget(QLabel("Используется установленный в Windows голос через системный движок. Наличие русского голоса зависит от языковых компонентов Windows.", objectName="muted"))
+        form.addWidget(make_label("ОЗВУЧИВАНИЕ ОТВЕТОВ", "brand"))
+        form.addWidget(make_label("Используется установленный в Windows голос через системный движок. Наличие русского голоса зависит от языковых компонентов Windows.", "muted"))
         test = QPushButton("Проверить голосовой ответ")
         test.clicked.connect(lambda: self.speak("Здравствуйте. Я Джарвис. Готов к работе."))
         form.addWidget(test)
         form.addSpacing(15)
-        form.addWidget(QLabel("КОНФИДЕНЦИАЛЬНОСТЬ", objectName="brand"))
-        form.addWidget(QLabel("После загрузки модели распознавание выполняется на компьютере. Микрофон не активируется сам при запуске приложения.", objectName="muted"))
+        form.addWidget(make_label("КОНФИДЕНЦИАЛЬНОСТЬ", "brand"))
+        form.addWidget(make_label("После загрузки модели распознавание выполняется на компьютере. Микрофон не активируется сам при запуске приложения.", "muted"))
         layout.addWidget(card, 1)
         layout.addLayout(self.nav())
         return w
@@ -401,7 +413,9 @@ class Main(QMainWindow):
     def update_clock(self):
         now = datetime.now()
         self.clock.setText(now.strftime("%H:%M:%S"))
-        self.date.setText(now.strftime("%A, %d.%m.%Y"))
+        weekdays = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+        months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+        self.date.setText(f"{weekdays[now.weekday()]}, {now.day} {months[now.month - 1]} {now.year}")
 
     def refresh_commands(self):
         self.command_list.clear()
@@ -465,10 +479,26 @@ class Main(QMainWindow):
             subprocess.Popen(["calc.exe"])
             self.speak("Открываю калькулятор")
             return
-        if s in ("открой браузер", "открой chrome", "найди в интернете"):
+        if s in ("открой браузер", "открой chrome", "открой google"):
             import webbrowser
             webbrowser.open("https://www.google.com")
             self.speak("Открываю браузер")
+            return
+        if s.startswith(("найди ", "поиск ", "поищи ")):
+            import urllib.parse, webbrowser
+            query = s.split(" ", 1)[1].strip()
+            if query:
+                webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(query))
+                self.speak("Ищу в интернете")
+            return
+        if s.startswith("открой сайт "):
+            import webbrowser
+            address = s.removeprefix("открой сайт ").strip()
+            if address and " " not in address:
+                if not address.startswith(("http://", "https://")):
+                    address = "https://" + address
+                webbrowser.open(address)
+                self.speak("Открываю сайт")
             return
         if s in ("который час", "сколько времени", "сколько сейчас времени"):
             self.speak("Сейчас " + datetime.now().strftime("%H:%M"))
