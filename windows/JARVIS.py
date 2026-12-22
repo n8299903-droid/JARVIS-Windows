@@ -51,6 +51,12 @@ QProgressBar { background:#091a2b; border:0; border-radius:5px; height:8px; }
 QProgressBar::chunk { background:#26b9e8; border-radius:5px; }
 """
 
+def make_label(text, name=None):
+    widget = QLabel(text)
+    if name:
+        widget.setObjectName(name)
+    return widget
+
 def load_commands():
     try:
         data = json.loads(DB.read_text(encoding="utf-8"))
@@ -177,7 +183,7 @@ class AddCommandDialog(QDialog):
         layout.addWidget(choose)
         layout.addWidget(start)
         layout.addWidget(self.path_label)
-        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -269,7 +275,7 @@ class Main(QMainWindow):
         welcome = QLabel("Здравствуйте.")
         welcome.setObjectName("title")
         info.addWidget(welcome)
-        info.addWidget(QLabel("Я JARVIS — ваш голосовой помощник Windows.", objectName="muted"))
+        info.addWidget(make_label("Я JARVIS — ваш голосовой помощник Windows.", "muted"))
         self.clock = QLabel()
         self.clock.setObjectName("clock")
         info.addWidget(self.clock)
@@ -291,8 +297,8 @@ class Main(QMainWindow):
         grid.setSpacing(18)
         voice_card = self.panel(True)
         vc = QVBoxLayout(voice_card)
-        vc.addWidget(QLabel("ГОЛОСОВОЕ УПРАВЛЕНИЕ", objectName="brand"))
-        vc.addWidget(QLabel("Скажи «Джарвис», затем команду. Распознавание работает локально после первой загрузки русской модели.", objectName="muted"))
+        vc.addWidget(make_label("ГОЛОСОВОЕ УПРАВЛЕНИЕ", "brand"))
+        vc.addWidget(make_label("Скажи «Джарвис», затем команду. Распознавание работает локально после первой загрузки русской модели.", "muted"))
         self.last_heard = QLabel("Здесь появится распознанная речь.")
         self.last_heard.setWordWrap(True)
         vc.addWidget(self.last_heard)
@@ -300,7 +306,7 @@ class Main(QMainWindow):
 
         quick = self.panel(True)
         q = QVBoxLayout(quick)
-        q.addWidget(QLabel("БЫСТРЫЕ КОМАНДЫ", objectName="brand"))
+        q.addWidget(make_label("БЫСТРЫЕ КОМАНДЫ", "brand"))
         for title, cmd in [("Открыть Блокнот", "открой блокнот"), ("Открыть калькулятор", "открой калькулятор"), ("Открыть Google", "открой браузер")]:
             b = QPushButton(title)
             b.clicked.connect(lambda _, c=cmd: self.execute(c))
@@ -489,7 +495,11 @@ class Main(QMainWindow):
         def say():
             try:
                 import pyttsx3
-                engine = pyttsx3.init()
+                engine = pyttsx3.init("sapi5")
+                voices = engine.getProperty("voices")
+                russian = next((v for v in voices if "ru" in (str(v.id) + " " + str(v.name)).lower() or "russian" in str(v.name).lower()), None)
+                if russian:
+                    engine.setProperty("voice", russian.id)
                 engine.say(text)
                 engine.runAndWait()
                 engine.stop()
